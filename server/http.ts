@@ -45,6 +45,17 @@ export async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promi
   }
 }
 
+const MAX_RANGE_BYTES = 10 * 1024 * 1024;
+
+// YouTube throttles open-ended and very large ranges. Players ask for the rest after a shorter 206.
+function capRange(range: string): string {
+  const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+  if (!match) return range;
+  const start = Number(match[1]);
+  const last = start + MAX_RANGE_BYTES - 1;
+  return `bytes=${start}-${match[2] ? Math.min(Number(match[2]), last) : last}`;
+}
+
 export async function proxyAudioStream(
   req: Request,
   res: Response,
@@ -60,9 +71,9 @@ export async function proxyAudioStream(
     const upstreamHeaders: Record<string, string> = {
       'User-Agent': 'Mozilla/5.0 (compatible; PulseLiteMusic/1.0)',
     };
-    if (typeof req.headers.range === 'string') {
-      upstreamHeaders['Range'] = req.headers.range;
-    }
+    // YouTube throttles requests without a Range header to a trickle, so always send one.
+    const clientRange = typeof req.headers.range === 'string' ? req.headers.range : '';
+    upstreamHeaders['Range'] = clientRange ? capRange(clientRange) : 'bytes=0-';
 
     const upstream = await fetch(targetUrl, {
       method: 'GET',
@@ -76,7 +87,7 @@ export async function proxyAudioStream(
       return false;
     }
 
-    res.status(upstream.status);
+    res.status(!clientRange && upstream.status === 206 ? 200 : upstream.status);
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
     res.setHeader('Accept-Ranges', upstream.headers.get('accept-ranges') || 'bytes');
@@ -84,7 +95,7 @@ export async function proxyAudioStream(
     res.setHeader('Cache-Control', 'no-store');
 
     const contentRange = upstream.headers.get('content-range');
-    if (contentRange) res.setHeader('Content-Range', contentRange);
+    if (contentRange && clientRange) res.setHeader('Content-Range', contentRange);
     const contentLength = upstream.headers.get('content-length');
     if (contentLength) res.setHeader('Content-Length', contentLength);
 

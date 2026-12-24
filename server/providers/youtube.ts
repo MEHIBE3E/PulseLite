@@ -7,6 +7,7 @@ import {
 } from '../config.ts';
 import {fetchJsonWithTimeout, isSafeHttpsUrl} from '../http.ts';
 import {type ApiTrack, type InstanceHealth, type StreamCacheEntry} from '../types.ts';
+import {extractAudioUrl} from './ytdlp.ts';
 
 let cachedInvidiousInstances: string[] = [...DEFAULT_INVIDIOUS_INSTANCES];
 let lastInvidiousRefresh = 0;
@@ -193,7 +194,20 @@ export async function resolveYouTubeAudioStream(videoId: string, skipCache = fal
     }
   }
 
-  // 1) Try Piped audio streams
+  // 1) Extract from YouTube directly with yt-dlp
+  const directUrl = await extractAudioUrl(videoId);
+  if (directUrl) {
+    const entry: StreamCacheEntry = {
+      url: directUrl,
+      mimeType: 'audio/mp4',
+      instance: 'yt-dlp',
+      expiresAt: Date.now() + STREAM_CACHE_TTL_MS,
+    };
+    streamUrlCache.set(videoId, entry);
+    return entry;
+  }
+
+  // 2) Fall back to public relays: Piped audio streams
   const pipedList = sortByHealth(PIPED_INSTANCES);
   for (const base of pipedList.slice(0, 4)) {
     try {
@@ -225,7 +239,7 @@ export async function resolveYouTubeAudioStream(videoId: string, skipCache = fal
     }
   }
 
-  // 2) Try Invidious adaptive audio streams
+  // 3) Invidious adaptive audio streams
   const invList = await getInvidiousInstances();
   for (const base of invList.slice(0, 4)) {
     try {
