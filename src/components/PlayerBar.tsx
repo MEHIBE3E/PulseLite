@@ -112,7 +112,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({onRequireAuth}) => {
           >
             <SkipForward className="h-4 w-4 fill-current" />
           </button>
-          <span className="ml-2 font-mono text-xs tabular-nums text-[#888888]">
+          <span className="ml-2 whitespace-nowrap font-mono text-xs tabular-nums text-[#888888]">
             {playbackMode === 'video' ? 'Video' : `${formatDuration(currentTime)} / ${formatDuration(duration)}`}
           </span>
         </div>

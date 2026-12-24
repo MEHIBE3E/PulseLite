@@ -76,6 +76,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
   useEffect(() => {
     if (!selectedPlaylist) return;
+    let cancelled = false;
     setLoadingTracks(true);
     setPlaylistError(null);
     setHasMorePlaylistTracks(false);
@@ -83,26 +84,40 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
 
     if (selectedPlaylist.origin === 'youtube') {
       void loadYouTubePlaylistTracks(selectedPlaylist.id)
-        .then(setPlaylistTracks)
+        .then((tracks) => {
+          if (!cancelled) setPlaylistTracks(tracks);
+        })
         .catch((err) => {
+          if (cancelled) return;
           setPlaylistTracks([]);
           setPlaylistError(err instanceof Error ? err.message : 'Could not load playlist tracks.');
         })
-        .finally(() => setLoadingTracks(false));
-      return;
+        .finally(() => {
+          if (!cancelled) setLoadingTracks(false);
+        });
+      return () => {
+        cancelled = true;
+      };
     }
 
     void getPlaylistTracks(selectedPlaylist.id)
       .then((page) => {
+        if (cancelled) return;
         setPlaylistTracks(page.tracks);
         playlistTracksCursorRef.current = page.nextCursor;
         setHasMorePlaylistTracks(page.hasMore);
       })
       .catch((err) => {
+        if (cancelled) return;
         setPlaylistTracks([]);
         setPlaylistError(err instanceof Error ? err.message : 'Could not load playlist tracks.');
       })
-      .finally(() => setLoadingTracks(false));
+      .finally(() => {
+        if (!cancelled) setLoadingTracks(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedPlaylist?.id, selectedPlaylist?.origin, getPlaylistTracks, loadYouTubePlaylistTracks]);
 
   const handleLoadMorePlaylistTracks = async () => {

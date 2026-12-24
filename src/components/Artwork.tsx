@@ -1,5 +1,5 @@
 import {Music2} from 'lucide-react';
-import React, {useState} from 'react';
+import React, {useEffect, useState} from 'react';
 import {getFallbackArtwork} from '../lib/musicApi';
 
 interface ArtworkProps {
@@ -20,6 +20,11 @@ export const Artwork: React.FC<ArtworkProps> = ({
   const [failed, setFailed] = useState(false);
   const [fallbackFailed, setFallbackFailed] = useState(false);
   const activeSrc = !failed && src ? src : getFallbackArtwork(seed);
+
+  useEffect(() => {
+    setFailed(false);
+    setFallbackFailed(false);
+  }, [src, seed]);
 
   if (fallbackFailed) {
     return (

@@ -102,6 +102,9 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
   const repeatRef = useRef<RepeatMode>('off');
   const sleepTimerMinutesRef = useRef(0);
   const playbackModeRef = useRef<PlaybackMode>('audio');
+  const streamErrorRef = useRef<StreamErrorState | null>(null);
+  const playGenerationRef = useRef(0);
+  const iosUnlockedRef = useRef(false);
 
   currentTrackRef.current = currentTrack;
   queueRef.current = queue;
@@ -110,10 +113,37 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
   repeatRef.current = repeatMode;
   sleepTimerMinutesRef.current = sleepTimerMinutes;
   playbackModeRef.current = playbackMode;
+  streamErrorRef.current = streamError;
+
+  const unlockIosAudio = useCallback(() => {
+    const audio = audioRef.current;
+    if (!audio || iosUnlockedRef.current || !isIOSDevice()) return;
+    iosUnlockedRef.current = true;
+    // A silent play() during the first user gesture unlocks later programmatic playback.
+    if (!audio.getAttribute('src')) {
+      audio.src =
+        'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA=';
+    }
+    const playAttempt = audio.play();
+    if (playAttempt) {
+      void playAttempt
+        .then(() => {
+          if (!currentTrackRef.current && audio.src.startsWith('data:audio/wav')) audio.pause();
+        })
+        .catch(() => {
+          iosUnlockedRef.current = false;
+        });
+    }
+  }, []);
 
   const ensureAudioGraph = useCallback(() => {
     const audio = audioRef.current;
     if (!audio || audioCtxRef.current) return;
+    // Routing <audio> through AudioContext breaks iOS background / lock-screen playback.
+    if (isIOSDevice()) {
+      setEqAvailable(false);
+      return;
+    }
     try {
       const Ctx = window.AudioContext || (window as unknown as {webkitAudioContext: typeof AudioContext}).webkitAudioContext;
       if (!Ctx) {
@@ -146,9 +176,12 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
     }
   }, [prefs.eqBands]);
 
-  // Lazily attach Web Audio EQ graph; on iOS Safari keep audio native while EQ is flat
-  // so lock-screen and background playback stay uninterrupted.
+  // Keep iOS playback on the native media element so lock-screen audio continues.
   useEffect(() => {
+    if (isIOSDevice()) {
+      setEqAvailable(false);
+      return;
+    }
     const hasCustomEq = prefs.eqBands.some((gain) => Math.abs(gain) > 0.01);
     if (hasCustomEq && !audioCtxRef.current) {
       ensureAudioGraph();
@@ -199,6 +232,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       const audio = audioRef.current;
       if (!audio) return;
 
+      const generation = ++playGenerationRef.current;
       setStreamError(null);
       setIsBuffering(true);
       setCurrentTime(0);
@@ -212,6 +246,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       let srcUrl = '';
       if (track.source === 'local') {
         const blobUrl = await getLocalAudioBlobUrl(track.id);
+        if (generation !== playGenerationRef.current) return;
         if (!blobUrl) {
           setIsBuffering(false);
           setIsPlaying(false);
@@ -229,24 +264,28 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
         srcUrl = getStreamUrl(track, retry);
       }
 
-      const hasCustomEq = prefs.eqBands.some((gain) => Math.abs(gain) > 0.01);
-      if (!isIOSDevice() || hasCustomEq) {
-        ensureAudioGraph();
-      }
-      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
-        void audioCtxRef.current.resume().catch(() => undefined);
+      if (!isIOSDevice()) {
+        const hasCustomEq = prefs.eqBands.some((gain) => Math.abs(gain) > 0.01);
+        if (hasCustomEq) ensureAudioGraph();
+        if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+          void audioCtxRef.current.resume().catch(() => undefined);
+        }
+        audio.crossOrigin = track.source === 'local' ? null : 'anonymous';
+      } else {
+        audio.removeAttribute('crossorigin');
       }
 
-      audio.crossOrigin = track.source === 'local' ? null : 'anonymous';
       audio.src = srcUrl;
       audio.playbackRate = prefs.playbackRate;
       audio.load();
 
       try {
         await audio.play();
+        if (generation !== playGenerationRef.current) return;
         setIsPlaying(true);
         setIsBuffering(false);
       } catch (err) {
+        if (generation !== playGenerationRef.current) return;
         const errName = (err as {name?: string})?.name;
         // Ignore abort errors triggered by rapid track switching
         if (errName === 'AbortError') return;
@@ -265,7 +304,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
         });
       }
     },
-    [ensureAudioGraph, prefs.eqBands, prefs.playbackRate]
+    [ensureAudioGraph, prefs.eqBands, prefs.playbackRate, unlockIosAudio]
   );
 
   const playTrack = useCallback(
@@ -371,8 +410,8 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
         void audioCtxRef.current.resume().catch(() => undefined);
       }
-      if (!audio.src || streamError) {
-        void loadAndPlayAudio(track, Boolean(streamError));
+      if (!audio.src || streamErrorRef.current) {
+        void loadAndPlayAudio(track, Boolean(streamErrorRef.current));
       } else {
         void audio.play().then(() => setIsPlaying(true)).catch(() => undefined);
       }
@@ -380,7 +419,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       audio.pause();
       setIsPlaying(false);
     }
-  }, [loadAndPlayAudio, streamError]);
+  }, [loadAndPlayAudio]);
 
   const seekTo = useCallback(
     (seconds: number) => {
@@ -397,10 +436,25 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
   // Set up persistent HTML5 <audio> element once
   useEffect(() => {
     const audio = new Audio();
-    audio.preload = 'metadata';
-    audio.setAttribute('playsinline', '');
-    audio.setAttribute('webkit-playsinline', '');
+    audio.preload = 'auto';
+    audio.setAttribute('playsinline', 'true');
+    audio.setAttribute('webkit-playsinline', 'true');
+    audio.setAttribute('x-webkit-airplay', 'allow');
+    (audio as HTMLAudioElement & {playsInline?: boolean}).playsInline = true;
+    audio.style.display = 'none';
+    document.body.appendChild(audio);
     audioRef.current = audio;
+
+    const unlock = () => unlockIosAudio();
+    window.addEventListener('pointerdown', unlock, {passive: true});
+    window.addEventListener('touchend', unlock, {passive: true});
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && audioCtxRef.current?.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => undefined);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
 
     const onTimeUpdate = () => {
       setCurrentTime(audio.currentTime || 0);
@@ -472,9 +526,13 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       audio.removeEventListener('pause', onPause);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchend', unlock);
+      document.removeEventListener('visibilitychange', onVisibility);
+      audio.remove();
       if (activeBlobUrlRef.current) URL.revokeObjectURL(activeBlobUrlRef.current);
     };
-  }, [playNext, updateMediaSessionPosition]);
+  }, [playNext, unlockIosAudio, updateMediaSessionPosition]);
 
   // Lock-screen & Control Center Media Session API registration
   useEffect(() => {
@@ -487,8 +545,9 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
         artist: currentTrack.artist,
         album: currentTrack.source === 'youtube' ? 'YouTube Music · PulseLite' : 'PulseLite Music',
         artwork: [
-          {src: absoluteArt, sizes: '256x256', type: 'image/jpeg'},
-          {src: absoluteArt, sizes: '512x512', type: 'image/jpeg'},
+          {src: absoluteArt, sizes: '96x96'},
+          {src: absoluteArt, sizes: '256x256'},
+          {src: absoluteArt, sizes: '512x512'},
         ],
       });
       navigator.mediaSession.playbackState = isPlaying ? 'playing' : 'paused';
@@ -504,8 +563,26 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       }
     };
 
-    safeSet('play', () => togglePlayPause());
-    safeSet('pause', () => togglePlayPause());
+    safeSet('play', () => {
+      const audio = audioRef.current;
+      if (!audio) return;
+      if (playbackModeRef.current === 'video') {
+        setIsPlaying(true);
+        return;
+      }
+      if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
+        void audioCtxRef.current.resume().catch(() => undefined);
+      }
+      void audio.play().then(() => setIsPlaying(true)).catch(() => undefined);
+    });
+    safeSet('pause', () => {
+      if (playbackModeRef.current === 'video') {
+        setIsPlaying(false);
+        return;
+      }
+      audioRef.current?.pause();
+      setIsPlaying(false);
+    });
     safeSet('nexttrack', () => playNext());
     safeSet('previoustrack', () => playPrevious());
     safeSet('seekbackward', (details) => {
@@ -556,7 +633,20 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
   const removeFromQueue = useCallback((index: number) => {
     setQueue((prev) => {
       const next = prev.filter((_, i) => i !== index);
-      if (index < queueIndexRef.current) setQueueIndex((i) => Math.max(0, i - 1));
+      if (index < queueIndexRef.current) {
+        setQueueIndex((i) => Math.max(0, i - 1));
+      } else if (index === queueIndexRef.current) {
+        if (next.length === 0) {
+          setQueueIndex(-1);
+          setCurrentTrack(null);
+          audioRef.current?.pause();
+          setIsPlaying(false);
+        } else {
+          const nextIdx = Math.min(index, next.length - 1);
+          setQueueIndex(nextIdx);
+          setCurrentTrack(next[nextIdx]);
+        }
+      }
       return next;
     });
   }, []);

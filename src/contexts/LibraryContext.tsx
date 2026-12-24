@@ -872,7 +872,7 @@ export const LibraryProvider: React.FC<{children: React.ReactNode}> = ({children
 
   const uploadLocalFiles = useCallback(async (files: FileList | File[]): Promise<Track[]> => {
     const arr = Array.from(files).filter(
-      (f) => f.type.startsWith('audio/') || /\.(mp3|m4a|wav|flac|ogg|aac|opus|webm)$/i.test(f.name)
+      (f) => f.type.startsWith('audio/') || /\.(mp3|m4a|mp4|wav|flac|ogg|aac|opus|webm|caf)$/i.test(f.name)
     );
     const added: Track[] = [];
     for (const file of arr) {
