@@ -1,0 +1,8 @@
+{
+  "name": "Remix PulseLite Music",
+  "description": "Ad-free web music player inspired by YouTube Music and Video Lite with lock-screen background playback, Audio-Only OLED saver, 5-band equalizer, playback speed control, local MP3 library, and cross-device playlist sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

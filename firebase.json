@@ -1,0 +1,7 @@
+{
+  "firestore": {
+    "database": "ai-studio-remixpulselitemu-3a7e1e00-dbe6-42a3-81bb-f5a122b65413",
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json"
+  }
+}

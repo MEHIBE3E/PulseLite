@@ -1,0 +1,261 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private user profile and synchronized audio playback preferences.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "audioOnlyMode": {
+          "type": "boolean"
+        },
+        "oledSaverMode": {
+          "type": "boolean"
+        },
+        "playbackRate": {
+          "type": "number"
+        },
+        "eqPreset": {
+          "type": "string",
+          "enum": ["flat", "bass", "vocal", "electronic", "latenight", "custom"]
+        },
+        "eqBands": {
+          "type": "array",
+          "description": "Five EQ band gains in dB (-12 to 12)."
+        },
+        "preferredSource": {
+          "type": "string",
+          "enum": ["youtube", "audius"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "audioOnlyMode", "oledSaverMode", "playbackRate", "eqPreset", "eqBands", "preferredSource", "createdAt", "updatedAt"]
+    },
+    "LikedTrack": {
+      "title": "LikedTrack",
+      "description": "A song favorited by the user across devices.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackId": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["youtube", "audius", "local"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "artist": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "duration": {
+          "type": "number"
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "trackId", "source", "title", "artist", "artworkUrl", "duration", "addedAt"]
+    },
+    "Playlist": {
+      "title": "Playlist",
+      "description": "A user-created playlist stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "coverUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "trackCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "description", "coverUrl", "trackCount", "createdAt", "updatedAt"]
+    },
+    "PlaylistTrack": {
+      "title": "PlaylistTrack",
+      "description": "A track entry inside a user playlist.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playlistId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackId": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["youtube", "audius", "local"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "artist": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "duration": {
+          "type": "number"
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "playlistId", "trackId", "source", "title", "artist", "artworkUrl", "duration", "addedAt"]
+    },
+    "HistoryEntry": {
+      "title": "HistoryEntry",
+      "description": "Recently played track record for Listen Again history.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "trackId": {
+          "type": "string",
+          "maxLength": 100,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["youtube", "audius", "local"]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "artist": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "duration": {
+          "type": "number"
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 60
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "playedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "trackId", "source", "title", "artist", "artworkUrl", "duration", "playedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {"$ref": "UserProfile"},
+      "description": "Private user audio preferences and profile document."
+    },
+    "/users/{userId}/liked/{trackKey}": {
+      "schema": {"$ref": "LikedTrack"},
+      "description": "User's favorited songs."
+    },
+    "/users/{userId}/playlists/{playlistId}": {
+      "schema": {"$ref": "Playlist"},
+      "description": "User's custom playlists."
+    },
+    "/users/{userId}/playlists/{playlistId}/tracks/{trackKey}": {
+      "schema": {"$ref": "PlaylistTrack"},
+      "description": "Tracks belonging to a specific user playlist."
+    },
+    "/users/{userId}/history/{trackKey}": {
+      "schema": {"$ref": "HistoryEntry"},
+      "description": "Recently played tracks for Listen Again."
+    }
+  }
+}
