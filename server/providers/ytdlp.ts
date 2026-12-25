@@ -14,15 +14,30 @@ const CACHE_DIR = path.join(os.tmpdir(), 'pulselite-yt-audio');
 const CACHE_TTL_MS = 1000 * 60 * 30;
 const IOS_AUDIO_FORMAT = 'bestaudio[ext=m4a]/bestaudio[acodec^=mp4a]/bestaudio[ext=mp4]/bestaudio';
 
+const VIDEO_CACHE_DIR = path.join(os.tmpdir(), 'pulselite-yt-video');
+const VIDEO_CACHE_TTL_MS = 1000 * 60 * 30;
+const VIDEO_QUALITIES = [360, 480, 720] as const;
+
 const pendingUrl = new Map<string, Promise<string | null>>();
 const pendingFile = new Map<string, Promise<CachedAudioFile | null>>();
+const pendingVideo = new Map<string, Promise<CachedVideoFile | null>>();
 let activeJobs = 0;
 const waitQueue: Array<() => void> = [];
+
+export type VideoQuality = (typeof VIDEO_QUALITIES)[number];
 
 export interface CachedAudioFile {
   filePath: string;
   mimeType: string;
   ext: string;
+}
+
+export interface CachedVideoFile {
+  filePath: string;
+  mimeType: 'video/mp4';
+  quality: VideoQuality;
+  bytes: number;
+  height: number;
 }
 
 function ytThumb(videoId: string): string {
@@ -249,6 +264,183 @@ export async function searchYouTubeWithYtDlp(query: string, limit = 20): Promise
     console.warn(`yt-dlp search failed: ${String(stderr).trim().split('\n').pop()}`);
     return [];
   }
+}
+
+export function parseVideoQuality(raw: unknown): VideoQuality {
+  const value = Number(raw);
+  if (value === 480 || value === 720) return value;
+  return 360;
+}
+
+function videoCacheKey(videoId: string, quality: VideoQuality): string {
+  return `${videoId}_${quality}`;
+}
+
+function videoFormatSelector(quality: VideoQuality): string {
+  // Prefer H.264 + AAC MP4 so iPhone Safari / Home Screen PWAs can play natively.
+  // 360p often has progressive itag 18; 480p/720p usually need an ffmpeg merge.
+  return [
+    `best[height<=${quality}][ext=mp4][vcodec^=avc1][acodec^=mp4a]`,
+    `best[height<=${quality}][ext=mp4][vcodec!=none][acodec!=none]`,
+    `bv*[height<=${quality}][vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[height<=${quality}][vcodec^=avc1]+ba[acodec^=mp4a]`,
+    `b[height<=${quality}][ext=mp4]`,
+    quality === 360 ? '18' : `best[height<=${quality}]`,
+  ].join('/');
+}
+
+function ensureVideoCacheDir(): void {
+  fs.mkdirSync(VIDEO_CACHE_DIR, {recursive: true});
+}
+
+function findCachedVideo(videoId: string, quality: VideoQuality): CachedVideoFile | null {
+  ensureVideoCacheDir();
+  const filePath = path.join(VIDEO_CACHE_DIR, `${videoCacheKey(videoId, quality)}.mp4`);
+  try {
+    const stat = fs.statSync(filePath);
+    if (!stat.isFile() || stat.size < 8_192) return null;
+    if (Date.now() - stat.mtimeMs > VIDEO_CACHE_TTL_MS) {
+      fs.unlinkSync(filePath);
+      return null;
+    }
+    return {
+      filePath,
+      mimeType: 'video/mp4',
+      quality,
+      bytes: stat.size,
+      height: quality,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function sweepVideoCache(): void {
+  try {
+    ensureVideoCacheDir();
+    const now = Date.now();
+    for (const name of fs.readdirSync(VIDEO_CACHE_DIR)) {
+      const filePath = path.join(VIDEO_CACHE_DIR, name);
+      try {
+        const stat = fs.statSync(filePath);
+        if (now - stat.mtimeMs > VIDEO_CACHE_TTL_MS) fs.unlinkSync(filePath);
+      } catch {
+        // ignore
+      }
+    }
+  } catch {
+    // ignore
+  }
+}
+
+async function remuxFastStart(filePath: string): Promise<void> {
+  const tmpPath = `${filePath}.faststart.mp4`;
+  try {
+    await run(
+      'ffmpeg',
+      ['-y', '-i', filePath, '-c', 'copy', '-movflags', '+faststart', tmpPath],
+      {timeout: 60000, maxBuffer: 2 * 1024 * 1024}
+    );
+    fs.renameSync(tmpPath, filePath);
+  } catch {
+    try {
+      if (fs.existsSync(tmpPath)) fs.unlinkSync(tmpPath);
+    } catch {
+      // keep original file if remux is unavailable
+    }
+  }
+}
+
+async function downloadVideoFile(
+  videoId: string,
+  quality: VideoQuality,
+  retries = 1
+): Promise<CachedVideoFile | null> {
+  const cached = findCachedVideo(videoId, quality);
+  if (cached) return cached;
+
+  sweepVideoCache();
+  ensureVideoCacheDir();
+  const outputTemplate = path.join(VIDEO_CACHE_DIR, `${videoCacheKey(videoId, quality)}.%(ext)s`);
+  const timeout = quality >= 720 ? 180000 : 120000;
+
+  try {
+    await run(
+      YTDLP_PATH,
+      [
+        '--ignore-config',
+        '--no-playlist',
+        '--no-warnings',
+        '--js-runtimes',
+        'node',
+        '--no-mtime',
+        '-f',
+        videoFormatSelector(quality),
+        '--merge-output-format',
+        'mp4',
+        '-o',
+        outputTemplate,
+        `https://www.youtube.com/watch?v=${videoId}`,
+      ],
+      {timeout, maxBuffer: 4 * 1024 * 1024}
+    );
+
+    const downloaded = findCachedVideo(videoId, quality);
+    if (!downloaded) {
+      // yt-dlp may keep a non-mp4 extension if merge was skipped.
+      for (const ext of ['mp4', 'mkv', 'webm']) {
+        const candidate = path.join(VIDEO_CACHE_DIR, `${videoCacheKey(videoId, quality)}.${ext}`);
+        if (fs.existsSync(candidate) && ext !== 'mp4') {
+          const mp4Path = path.join(VIDEO_CACHE_DIR, `${videoCacheKey(videoId, quality)}.mp4`);
+          try {
+            await run('ffmpeg', ['-y', '-i', candidate, '-c', 'copy', '-movflags', '+faststart', mp4Path], {
+              timeout: 60000,
+              maxBuffer: 2 * 1024 * 1024,
+            });
+            fs.unlinkSync(candidate);
+          } catch {
+            // ignore and fall through
+          }
+        }
+      }
+    }
+
+    const ready = findCachedVideo(videoId, quality);
+    if (ready) {
+      await remuxFastStart(ready.filePath);
+      return findCachedVideo(videoId, quality);
+    }
+    return retries > 0 ? downloadVideoFile(videoId, quality, retries - 1) : null;
+  } catch (error) {
+    const stderr = (error as {stderr?: string}).stderr || (error as Error).message;
+    console.warn(`yt-dlp video download failed for ${videoId} ${quality}p: ${stderr.trim().split('\n').pop()}`);
+    return retries > 0 ? downloadVideoFile(videoId, quality, retries - 1) : null;
+  }
+}
+
+export function ensureYouTubeVideoFile(
+  videoId: string,
+  quality: VideoQuality = 360,
+  force = false
+): Promise<CachedVideoFile | null> {
+  if (!YOUTUBE_ID_RE.test(videoId)) return Promise.resolve(null);
+  const key = videoCacheKey(videoId, quality);
+  if (!force) {
+    const cached = findCachedVideo(videoId, quality);
+    if (cached) return Promise.resolve(cached);
+  } else {
+    try {
+      const filePath = path.join(VIDEO_CACHE_DIR, `${key}.mp4`);
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+    } catch {
+      // ignore
+    }
+  }
+
+  const existing = pendingVideo.get(key);
+  if (existing) return existing;
+  const job = withSlot(() => downloadVideoFile(videoId, quality)).finally(() => pendingVideo.delete(key));
+  pendingVideo.set(key, job);
+  return job;
 }
 
 export async function resolveYouTubeMetadataWithYtDlp(videoId: string): Promise<ApiTrack | null> {

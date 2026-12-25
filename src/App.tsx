@@ -128,7 +128,7 @@ const MusicAppShell: React.FC = () => {
         <div className="mt-auto space-y-3 border-t border-white/[0.08] pt-4">
           <PWAInstallButton />
           <p className="px-2 text-[11px] leading-relaxed text-[#666666]">
-            Lock screen controls work automatically when playing audio streams or local MP3s.
+            Lock screen controls work for audio, local MP3s, and music videos after the screen locks.
           </p>
         </div>
       </aside>

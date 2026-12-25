@@ -3,7 +3,7 @@ import deepAmbientCover from '../assets/images/mix_deep_ambient_1798106893775.jp
 import lofiRainCover from '../assets/images/mix_lofi_rain_1798106893169.jpg';
 import nightDriveCover from '../assets/images/mix_night_drive_1798106891912.jpg';
 import workoutBassCover from '../assets/images/mix_workout_bass_1798106893271.jpg';
-import type {CatalogSource, MusicSource, Track} from '../types/music';
+import type {CatalogSource, MusicSource, Track, VideoQuality} from '../types/music';
 
 export const MIX_COVERS = {
   nightDrive: nightDriveCover,
@@ -76,6 +76,41 @@ export function extractYouTubeVideoId(input: string): string | null {
 export function getStreamUrl(track: Track, retry = false): string {
   const base = `/api/music/stream/${track.source}/${encodeURIComponent(track.id)}`;
   return retry ? `${base}?retry=1&t=${Date.now()}` : base;
+}
+
+export function getVideoStreamUrl(videoId: string, quality: VideoQuality = 360, retry = false): string {
+  const params = new URLSearchParams({quality: String(quality)});
+  if (retry) {
+    params.set('retry', '1');
+    params.set('t', String(Date.now()));
+  }
+  return `/api/music/video/${encodeURIComponent(videoId)}?${params.toString()}`;
+}
+
+export function formatBytes(bytes?: number | null): string | null {
+  if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return null;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+export async function fetchVideoMeta(
+  videoId: string,
+  quality: VideoQuality = 360
+): Promise<{quality: VideoQuality; bytes: number; dataSaver: boolean; label: string} | null> {
+  try {
+    const res = await fetch(`/api/music/video/${encodeURIComponent(videoId)}/meta?quality=${quality}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    return {
+      quality: data.quality === 480 || data.quality === 720 ? data.quality : 360,
+      bytes: Number(data.bytes) || 0,
+      dataSaver: Boolean(data.dataSaver),
+      label: String(data.label || (quality === 360 ? '360p Data Saver' : `${quality}p`)),
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function fetchTrendingMusic(

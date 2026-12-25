@@ -1,6 +1,6 @@
 import express, {type Request, type Response, type Router} from 'express';
 import {VALID_ID_RE, YOUTUBE_ID_RE} from '../config.ts';
-import {applyAudioCorsHeaders, proxyAudioStream, serveLocalAudioFile} from '../http.ts';
+import {applyAudioCorsHeaders, proxyAudioStream, serveLocalAudioFile, serveLocalMediaFile} from '../http.ts';
 import {getAudiusStreamUrl, searchAudiusTracks, trendingAudiusTracks} from '../providers/audius.ts';
 import {
   extractYouTubeId,
@@ -11,7 +11,7 @@ import {
   resolveYouTubeTrackMetadata,
   searchYouTubeTracks,
 } from '../providers/youtube.ts';
-import {ensureYouTubeAudioFile} from '../providers/ytdlp.ts';
+import {ensureYouTubeAudioFile, ensureYouTubeVideoFile, parseVideoQuality} from '../providers/ytdlp.ts';
 
 function isIosClient(req: Request): boolean {
   const ua = String(req.headers['user-agent'] || '').toLowerCase();
@@ -110,7 +110,7 @@ export function createMusicRouter(): Router {
   const router = express.Router();
 
   router.use((req, res, next) => {
-    if (req.path.startsWith('/stream/')) {
+    if (req.path.startsWith('/stream/') || req.path.startsWith('/video/')) {
       applyAudioCorsHeaders(res);
       if (req.method === 'OPTIONS') {
         res.status(204).end();
@@ -226,5 +226,66 @@ export function createMusicRouter(): Router {
     void handleAudioStream(req, res);
   });
 
+  router.get('/video/:id/meta', (req, res) => {
+    void handleVideoMeta(req, res);
+  });
+  router.get('/video/:id', (req, res) => {
+    void handleVideoStream(req, res);
+  });
+  router.head('/video/:id', (req, res) => {
+    void handleVideoStream(req, res);
+  });
+
   return router;
+}
+
+async function handleVideoMeta(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id);
+  applyAudioCorsHeaders(res);
+  if (!YOUTUBE_ID_RE.test(id)) {
+    res.status(400).json({error: 'Invalid YouTube video ID.'});
+    return;
+  }
+  const quality = parseVideoQuality(req.query.quality);
+  const cached = await ensureYouTubeVideoFile(id, quality, req.query.retry === '1');
+  if (!cached) {
+    res.status(503).json({
+      error: 'Music video is temporarily unavailable.',
+      code: 'YT_VIDEO_UNAVAILABLE',
+      videoId: id,
+    });
+    return;
+  }
+  res.json({
+    videoId: id,
+    quality: cached.quality,
+    height: cached.height,
+    bytes: cached.bytes,
+    mimeType: cached.mimeType,
+    dataSaver: cached.quality === 360,
+    label: cached.quality === 360 ? '360p Data Saver' : `${cached.quality}p`,
+  });
+}
+
+async function handleVideoStream(req: Request, res: Response): Promise<void> {
+  const id = String(req.params.id);
+  applyAudioCorsHeaders(res);
+  if (!YOUTUBE_ID_RE.test(id)) {
+    res.status(400).json({error: 'Invalid YouTube video ID.'});
+    return;
+  }
+
+  const quality = parseVideoQuality(req.query.quality);
+  const cached = await ensureYouTubeVideoFile(id, quality, req.query.retry === '1');
+  if (cached && serveLocalMediaFile(req, res, cached.filePath, 'video/mp4', {kind: 'video'})) {
+    return;
+  }
+
+  if (!res.headersSent) {
+    res.status(503).json({
+      error: 'Music video stream is temporarily unavailable.',
+      code: 'YT_VIDEO_UNAVAILABLE',
+      videoId: id,
+    });
+  }
 }

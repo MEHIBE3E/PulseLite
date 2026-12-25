@@ -9,6 +9,7 @@ import {
   SkipBack,
   SkipForward,
   SlidersHorizontal,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -42,6 +43,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({onRequireAuth}) => {
     setOledMode,
     setNowPlayingOpen,
     setPlayerTab,
+    setPlaybackMode,
   } = usePlayer();
   const {isLiked, toggleLike} = useLibrary();
 
@@ -59,25 +61,21 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({onRequireAuth}) => {
   return (
     <div className="relative border-t border-white/10 bg-[#0A0A0A]/95 backdrop-blur-md">
       {/* Slim progress scrub bar along top edge */}
-      {playbackMode === 'audio' ? (
-        <div className="absolute -top-[3px] left-0 right-0 h-[6px] group">
-          <div className="h-[2px] w-full bg-white/15">
-            <div className="h-full bg-[#FF0033]" style={{width: `${pct}%`}} />
-          </div>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(duration, 1)}
-            step={0.5}
-            value={Math.min(currentTime, Math.max(duration, 1))}
-            onChange={(e) => seekTo(Number(e.target.value))}
-            aria-label="Seek track position"
-            className="music-slider absolute inset-0 h-full w-full opacity-0 group-hover:opacity-100"
-          />
+      <div className="absolute -top-[3px] left-0 right-0 h-[6px] group">
+        <div className="h-[2px] w-full bg-white/15">
+          <div className="h-full bg-[#FF0033]" style={{width: `${pct}%`}} />
         </div>
-      ) : (
-        <div className="absolute -top-[2px] left-0 right-0 h-[2px] bg-[#FF0033]/60" />
-      )}
+        <input
+          type="range"
+          min={0}
+          max={Math.max(duration, 1)}
+          step={0.5}
+          value={Math.min(currentTime, Math.max(duration, 1))}
+          onChange={(e) => seekTo(Number(e.target.value))}
+          aria-label="Seek track position"
+          className="music-slider absolute inset-0 h-full w-full opacity-0 group-hover:opacity-100"
+        />
+      </div>
 
       <div className="flex h-[60px] items-center justify-between gap-2 px-3 md:h-[74px] md:gap-4 md:px-5">
         {/* Left: Playback controls + time on desktop */}
@@ -113,7 +111,7 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({onRequireAuth}) => {
             <SkipForward className="h-4 w-4 fill-current" />
           </button>
           <span className="ml-2 whitespace-nowrap font-mono text-xs tabular-nums text-[#888888]">
-            {playbackMode === 'video' ? 'Video' : `${formatDuration(currentTime)} / ${formatDuration(duration)}`}
+            {`${formatDuration(currentTime)} / ${formatDuration(duration)}`}
           </span>
         </div>
 
@@ -141,6 +139,18 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({onRequireAuth}) => {
 
         {/* Mobile compact play + next */}
         <div className="flex shrink-0 items-center gap-1 md:hidden">
+          {currentTrack.source === 'youtube' && (
+            <button
+              type="button"
+              onClick={() => setPlaybackMode(playbackMode === 'video' ? 'audio' : 'video')}
+              aria-label={playbackMode === 'video' ? 'Switch to audio' : 'Switch to video'}
+              className={`flex h-11 w-11 items-center justify-center rounded-full ${
+                playbackMode === 'video' ? 'text-[#FF0033]' : 'text-[#AAAAAA]'
+              }`}
+            >
+              {playbackMode === 'video' ? <Video className="h-5 w-5" /> : <Headphones className="h-5 w-5" />}
+            </button>
+          )}
           <button
             type="button"
             onClick={togglePlayPause}
@@ -190,6 +200,20 @@ export const PlayerBar: React.FC<PlayerBarProps> = ({onRequireAuth}) => {
           >
             <SlidersHorizontal className="h-4 w-4" />
           </button>
+
+          {currentTrack.source === 'youtube' && (
+            <button
+              type="button"
+              onClick={() => setPlaybackMode(playbackMode === 'video' ? 'audio' : 'video')}
+              aria-label={playbackMode === 'video' ? 'Switch to audio' : 'Switch to video'}
+              title={playbackMode === 'video' ? 'Audio mode' : 'Video mode'}
+              className={`flex h-9 w-9 items-center justify-center rounded-md transition hover:bg-white/10 ${
+                playbackMode === 'video' ? 'text-[#FF0033]' : 'text-[#AAAAAA] hover:text-white'
+              }`}
+            >
+              {playbackMode === 'video' ? <Video className="h-4 w-4" /> : <Headphones className="h-4 w-4" />}
+            </button>
+          )}
 
           <button
             type="button"

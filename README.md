@@ -9,10 +9,11 @@ Standalone, ad-free web music player inspired by YouTube Music and background-au
 ├── server.ts                  # Thin Express + Vite middleware / static dist entrypoint
 ├── server/
 │   ├── config.ts              # Env-driven server config & relay lists
-│   ├── http.ts                # SSRF guard, timeout JSON fetch, Range+CORS audio proxy
+│   ├── http.ts                # SSRF guard, timeout JSON fetch, Range+CORS audio/video file serving
 │   ├── types.ts               # Shared backend music types
 │   ├── providers/
-│   │   ├── youtube.ts         # Piped/Invidious search, oEmbed metadata, audio stream cache
+│   │   ├── youtube.ts         # YouTube search/metadata plus audio stream fallbacks
+│   │   ├── ytdlp.ts           # yt-dlp search, iOS audio cache, and H.264/AAC MP4 video cache
 │   │   └── audius.ts          # Audius open catalog search, trending & stream URLs
 │   └── routes/
 │       └── music.ts           # Express Router mounted at /api/music
@@ -35,6 +36,8 @@ Standalone, ad-free web music player inspired by YouTube Music and background-au
 - `GET /api/music/search?q=...&source=youtube|audius|all` — Search catalog or resolve a pasted YouTube / YouTube Music URL.
 - `GET /api/music/resolve?url=...` — Resolve metadata for a YouTube / YouTube Music link.
 - `GET /api/music/stream/:source/:id` — Range-aware, CORS-enabled audio byte proxy (`?retry=1` bypasses stream cache).
+- `GET|HEAD /api/music/video/:id?quality=360|480|720` — Ad-free iOS-safe MP4 music video (`video/mp4`, Range/`206`/`Content-Range`). Default `360` is the data-saver quality.
+- `GET /api/music/video/:id/meta?quality=360|480|720` — Cached video size and data-saver label for the player UI.
 
 ## Environment Variables
 

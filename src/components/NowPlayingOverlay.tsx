@@ -19,13 +19,19 @@ import {
   Trash2,
   Video,
 } from 'lucide-react';
-import React from 'react';
+import React, {useEffect, useRef} from 'react';
 import {useLibrary} from '../contexts/LibraryContext';
 import {usePlayer} from '../contexts/PlayerContext';
 import {EQ_BANDS, EQ_PRESETS, SLEEP_TIMER_OPTIONS, SPEED_OPTIONS} from '../lib/eqPresets';
-import {formatDuration, formatSourceLabel} from '../lib/musicApi';
-import {getTrackKey, type Track} from '../types/music';
+import {formatBytes, formatDuration, formatSourceLabel} from '../lib/musicApi';
+import {getTrackKey, type Track, type VideoQuality} from '../types/music';
 import {Artwork} from './Artwork';
+
+const VIDEO_QUALITIES: Array<{id: VideoQuality; label: string}> = [
+  {id: 360, label: '360p Data Saver'},
+  {id: 480, label: '480p'},
+  {id: 720, label: '720p'},
+];
 
 interface NowPlayingOverlayProps {
   onAddToPlaylist: (track: Track) => void;
@@ -77,14 +83,32 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
     retryStream,
     setNowPlayingOpen,
     setPlayerTab,
+    videoQuality,
+    videoEngineActive,
+    videoBackgroundAudio,
+    videoNeedsGesture,
+    videoBytes,
+    pipSupported,
+    setVideoQuality,
+    setVideoStage,
+    togglePictureInPicture,
+    resumeVideoFromGesture,
   } = usePlayer();
   const {isLiked, toggleLike} = useLibrary();
+  const videoStageRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const canAttach = Boolean(nowPlayingOpen && currentTrack?.source === 'youtube' && playbackMode === 'video');
+    setVideoStage(canAttach ? videoStageRef.current : null);
+    return () => setVideoStage(null);
+  }, [currentTrack?.source, nowPlayingOpen, playbackMode, setVideoStage]);
 
   if (!nowPlayingOpen || !currentTrack) return null;
 
   const liked = isLiked(currentTrack);
   const canVideo = currentTrack.source === 'youtube';
   const remainingSec = sleepTimerEnd ? Math.max(0, Math.round((sleepTimerEnd - Date.now()) / 1000)) : null;
+  const videoSizeLabel = formatBytes(videoBytes);
 
   const handleLike = async () => {
     const ok = await toggleLike(currentTrack);
@@ -152,14 +176,52 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
           {/* Left: Media stage + transport controls */}
           <div className="flex flex-col items-center lg:col-span-7">
             {playbackMode === 'video' && canVideo ? (
-              <div className="w-full max-w-2xl overflow-hidden rounded-md border border-white/10 bg-black aspect-video">
-                <iframe
-                  title={currentTrack.title}
-                  src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(currentTrack.id)}?autoplay=1&rel=0&modestbranding=1&playsinline=1`}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                  allowFullScreen
-                  className="h-full w-full"
-                />
+              <div className="w-full max-w-2xl">
+                <div
+                  ref={videoStageRef}
+                  className="relative aspect-video w-full overflow-hidden rounded-md border border-white/10 bg-black"
+                >
+                  {videoNeedsGesture && (
+                    <button
+                      type="button"
+                      onClick={resumeVideoFromGesture}
+                      className="absolute inset-0 z-10 flex items-center justify-center bg-black/70 text-sm font-medium text-white"
+                    >
+                      Tap to resume video
+                    </button>
+                  )}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  {VIDEO_QUALITIES.map((option) => (
+                    <button
+                      key={option.id}
+                      type="button"
+                      onClick={() => setVideoQuality(option.id)}
+                      className={`rounded-md px-2.5 py-1.5 text-[11px] font-medium transition ${
+                        videoQuality === option.id
+                          ? 'bg-white text-black'
+                          : 'bg-white/[0.06] text-[#CCCCCC] hover:bg-white/15 hover:text-white'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                  {pipSupported && videoEngineActive && (
+                    <button
+                      type="button"
+                      onClick={togglePictureInPicture}
+                      className="rounded-md border border-white/15 px-2.5 py-1.5 text-[11px] font-medium text-[#CCCCCC] hover:bg-white/10 hover:text-white"
+                    >
+                      Picture in Picture
+                    </button>
+                  )}
+                </div>
+                <p className="mt-2 text-[11px] leading-relaxed text-[#888888]">
+                  {videoQuality === 360
+                    ? `Data Saver video${videoSizeLabel ? ` · about ${videoSizeLabel}` : ' · compact 360p MP4'}. Locking the screen switches to audio so video data stops.`
+                    : `${videoQuality}p video${videoSizeLabel ? ` · about ${videoSizeLabel}` : ''}. Use 360p Data Saver to spend less mobile data.`}
+                  {videoBackgroundAudio ? ' Audio is playing while video is paused for data saving.' : ''}
+                </p>
               </div>
             ) : audioOnly ? (
               <div className="flex aspect-square w-full max-w-[340px] flex-col items-center justify-center rounded-md border border-white/10 bg-[#0A0A0A] p-8 text-center">
@@ -189,7 +251,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
             )}
 
             {/* Stream Error Recovery Banner */}
-            {streamError && playbackMode === 'audio' && (
+            {streamError && (
               <div className="mt-5 w-full max-w-xl border border-amber-400/25 bg-[#191408] p-4 text-left">
                 <div className="flex items-start gap-2.5">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
@@ -266,31 +328,27 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
 
             {/* Scrub bar & transport (Audio mode) */}
             <div className="mt-5 w-full max-w-xl">
-              {playbackMode === 'audio' && (
-                <>
-                  <input
-                    type="range"
-                    min={0}
-                    max={Math.max(duration, 1)}
-                    step={0.5}
-                    value={Math.min(currentTime, Math.max(duration, 1))}
-                    onChange={(e) => seekTo(Number(e.target.value))}
-                    aria-label="Seek track"
-                    className="music-slider w-full accent-[#FF0033]"
-                    style={{
-                      background: `linear-gradient(to right, #FF0033 ${
-                        duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
-                      }%, rgba(255,255,255,0.2) 0%)`,
-                      height: '4px',
-                      borderRadius: '9999px',
-                    }}
-                  />
-                  <div className="mt-2 flex justify-between font-mono text-xs tabular-nums text-[#888888]">
-                    <span>{formatDuration(currentTime)}</span>
-                    <span>{formatDuration(duration)}</span>
-                  </div>
-                </>
-              )}
+              <input
+                type="range"
+                min={0}
+                max={Math.max(duration, 1)}
+                step={0.5}
+                value={Math.min(currentTime, Math.max(duration, 1))}
+                onChange={(e) => seekTo(Number(e.target.value))}
+                aria-label="Seek track"
+                className="music-slider w-full accent-[#FF0033]"
+                style={{
+                  background: `linear-gradient(to right, #FF0033 ${
+                    duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0
+                  }%, rgba(255,255,255,0.2) 0%)`,
+                  height: '4px',
+                  borderRadius: '9999px',
+                }}
+              />
+              <div className="mt-2 flex justify-between font-mono text-xs tabular-nums text-[#888888]">
+                <span>{formatDuration(currentTime)}</span>
+                <span>{formatDuration(duration)}</span>
+              </div>
 
               <div className="mt-5 flex items-center justify-between">
                 <button
@@ -548,7 +606,7 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                   <div>
                     <p className="text-sm font-medium text-white">Audio Only (Data & Battery Saver)</p>
                     <p className="mt-0.5 text-xs text-[#888888]">
-                      Skips heavy artwork and prefers background audio streams.
+                      Default lowest-data mode. Video is never downloaded until you switch to Video.
                     </p>
                   </div>
                   <input
@@ -566,7 +624,11 @@ export const NowPlayingOverlay: React.FC<NowPlayingOverlayProps> = ({
                   <p>
                     Active Mode:{' '}
                     <span className="text-white">
-                      {playbackMode === 'audio' ? 'Background Audio Stream' : 'Embedded Video Player'}
+                      {playbackMode === 'audio'
+                        ? 'Background Audio Stream'
+                        : videoEngineActive
+                          ? `Ad-free ${videoQuality}p MP4`
+                          : 'Video selected · audio while locked or minimized'}
                     </span>
                   </p>
                   <p>
