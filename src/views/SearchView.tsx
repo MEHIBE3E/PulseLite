@@ -1,5 +1,5 @@
 import {Link2, Play, RefreshCw, Search, X} from 'lucide-react';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Artwork} from '../components/Artwork';
 import {TrackRow} from '../components/TrackRow';
 import {useLibrary} from '../contexts/LibraryContext';
@@ -41,17 +41,20 @@ export const SearchView: React.FC<SearchViewProps> = ({
   const [resolvingUrl, setResolvingUrl] = useState(false);
   const [urlError, setUrlError] = useState('');
   const [resolvedTrack, setResolvedTrack] = useState<Track | null>(null);
+  const searchGenRef = useRef(0);
 
   useEffect(() => {
     setSourceTab(initialTab);
   }, [initialTab]);
 
   const runSearch = async (term: string, tab: SearchTab) => {
+    const generation = ++searchGenRef.current;
     const clean = term.trim();
     if (!clean) {
       setResults([]);
       setError('');
       setFallbackUsed(false);
+      setLoading(false);
       return;
     }
 
@@ -64,6 +67,7 @@ export const SearchView: React.FC<SearchViewProps> = ({
       );
       setFallbackUsed(false);
       setError('');
+      setLoading(false);
       return;
     }
 
@@ -72,13 +76,15 @@ export const SearchView: React.FC<SearchViewProps> = ({
     setFallbackUsed(false);
     try {
       const data = await searchCatalogMusic(clean, tab);
+      if (generation !== searchGenRef.current) return;
       setResults(data.tracks || []);
       setFallbackUsed(Boolean(data.fallbackUsed));
     } catch {
+      if (generation !== searchGenRef.current) return;
       setError('Search failed. Check your connection and try again.');
       setResults([]);
     } finally {
-      setLoading(false);
+      if (generation === searchGenRef.current) setLoading(false);
     }
   };
 

@@ -1,6 +1,6 @@
 import express, {type Request, type Response, type Router} from 'express';
 import {VALID_ID_RE, YOUTUBE_ID_RE} from '../config.ts';
-import {proxyAudioStream} from '../http.ts';
+import {applyAudioCorsHeaders, proxyAudioStream, serveLocalAudioFile} from '../http.ts';
 import {getAudiusStreamUrl, searchAudiusTracks, trendingAudiusTracks} from '../providers/audius.ts';
 import {
   extractYouTubeId,
@@ -11,9 +11,114 @@ import {
   resolveYouTubeTrackMetadata,
   searchYouTubeTracks,
 } from '../providers/youtube.ts';
+import {ensureYouTubeAudioFile} from '../providers/ytdlp.ts';
+
+function isIosClient(req: Request): boolean {
+  const ua = String(req.headers['user-agent'] || '').toLowerCase();
+  return /iphone|ipad|ipod/.test(ua) || (ua.includes('macintosh') && ua.includes('mobile'));
+}
+
+function isIosPlayableMime(mime: string): boolean {
+  const value = mime.toLowerCase();
+  return (
+    value.includes('mp4') ||
+    value.includes('m4a') ||
+    value.includes('aac') ||
+    value.includes('mpeg') ||
+    value.includes('mp3') ||
+    value.includes('wav') ||
+    value.includes('caf')
+  );
+}
+
+async function handleAudioStream(req: Request, res: Response): Promise<void> {
+  const source = String(req.params.source);
+  const id = String(req.params.id);
+  const retry = req.query.retry === '1';
+
+  applyAudioCorsHeaders(res);
+
+  if (!VALID_ID_RE.test(id)) {
+    res.status(400).json({error: 'Invalid track ID.'});
+    return;
+  }
+
+  if (source === 'audius') {
+    const ok = await proxyAudioStream(req, res, getAudiusStreamUrl(id), 'audio/mpeg');
+    if (!ok && !res.headersSent) {
+      res.status(502).json({error: 'Audius audio stream unavailable.'});
+    }
+    return;
+  }
+
+  if (source === 'youtube') {
+    if (!YOUTUBE_ID_RE.test(id)) {
+      res.status(400).json({error: 'Invalid YouTube video ID.'});
+      return;
+    }
+
+    const cached = await ensureYouTubeAudioFile(id, retry);
+    if (cached) {
+      if (isIosClient(req) && !isIosPlayableMime(cached.mimeType)) {
+        res.status(415).json({
+          error: 'This YouTube audio format cannot be played on iPhone or iPad.',
+          code: 'YT_AUDIO_UNSUPPORTED',
+          videoId: id,
+        });
+        return;
+      }
+      if (serveLocalAudioFile(req, res, cached.filePath, cached.mimeType)) return;
+    }
+
+    let streamInfo = await resolveYouTubeAudioStream(id, retry);
+    if (streamInfo) {
+      if (isIosClient(req) && !isIosPlayableMime(streamInfo.mimeType)) {
+        invalidateYouTubeStreamCache(id);
+        streamInfo = await resolveYouTubeAudioStream(id, true);
+      }
+    }
+    if (streamInfo && (!isIosClient(req) || isIosPlayableMime(streamInfo.mimeType))) {
+      const ok = await proxyAudioStream(req, res, streamInfo.url, streamInfo.mimeType, {
+        throttleSafeRanges: true,
+      });
+      if (ok) return;
+      invalidateYouTubeStreamCache(id);
+      markYouTubeInstanceFail(streamInfo.instance);
+      streamInfo = await resolveYouTubeAudioStream(id, true);
+      if (streamInfo && (!isIosClient(req) || isIosPlayableMime(streamInfo.mimeType))) {
+        const retryOk = await proxyAudioStream(req, res, streamInfo.url, streamInfo.mimeType, {
+          throttleSafeRanges: true,
+        });
+        if (retryOk) return;
+      }
+    }
+
+    if (!res.headersSent) {
+      res.status(503).json({
+        error: 'Background audio stream is temporarily unavailable on public YouTube Music relays.',
+        code: 'YT_AUDIO_UNAVAILABLE',
+        videoId: id,
+      });
+    }
+    return;
+  }
+
+  res.status(400).json({error: 'Unsupported audio source.'});
+}
 
 export function createMusicRouter(): Router {
   const router = express.Router();
+
+  router.use((req, res, next) => {
+    if (req.path.startsWith('/stream/')) {
+      applyAudioCorsHeaders(res);
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    }
+    next();
+  });
 
   router.get('/status', async (_req: Request, res: Response) => {
     const yt = await getYouTubeProviderStatus();
@@ -33,13 +138,17 @@ export function createMusicRouter(): Router {
         source === 'youtube' ? Promise.resolve([]) : trendingAudiusTracks(genre),
         source === 'audius'
           ? Promise.resolve([])
-          : searchYouTubeTracks(genre && genre.toLowerCase() !== 'all' ? `${genre} music mix` : 'top music hits 2026'),
+          : searchYouTubeTracks(
+              genre && genre.toLowerCase() !== 'all' ? `${genre} official audio song` : 'popular songs official audio'
+            ),
       ]);
 
+      const songLikeYoutube = youtube.filter((track) => track.duration === 0 || track.duration <= 12 * 60);
+
       res.json({
-        youtube,
+        youtube: songLikeYoutube.length > 0 ? songLikeYoutube : youtube,
         audius,
-        fallbackUsed: source === 'youtube' && youtube.length === 0,
+        fallbackUsed: source !== 'audius' && songLikeYoutube.length === 0 && audius.length > 0,
       });
     } catch {
       res.status(502).json({error: 'Unable to load music catalog right now.'});
@@ -54,7 +163,6 @@ export function createMusicRouter(): Router {
       return;
     }
 
-    // If user pasted a YouTube URL into search, resolve directly
     const directId = extractYouTubeId(q);
     if (directId) {
       const resolved = await resolveYouTubeTrackMetadata(directId);
@@ -111,55 +219,11 @@ export function createMusicRouter(): Router {
     res.json({track});
   });
 
-  router.get('/stream/:source/:id', async (req: Request, res: Response) => {
-    const source = String(req.params.source);
-    const id = String(req.params.id);
-    const retry = req.query.retry === '1';
-
-    if (!VALID_ID_RE.test(id)) {
-      res.status(400).json({error: 'Invalid track ID.'});
-      return;
-    }
-
-    if (source === 'audius') {
-      const ok = await proxyAudioStream(req, res, getAudiusStreamUrl(id), 'audio/mpeg');
-      if (!ok && !res.headersSent) {
-        res.status(502).json({error: 'Audius audio stream unavailable.'});
-      }
-      return;
-    }
-
-    if (source === 'youtube') {
-      if (!YOUTUBE_ID_RE.test(id)) {
-        res.status(400).json({error: 'Invalid YouTube video ID.'});
-        return;
-      }
-
-      let streamInfo = await resolveYouTubeAudioStream(id, retry);
-      if (streamInfo) {
-        const ok = await proxyAudioStream(req, res, streamInfo.url, streamInfo.mimeType);
-        if (ok) return;
-        // Cached URL may have expired — retry once skipping cache
-        invalidateYouTubeStreamCache(id);
-        markYouTubeInstanceFail(streamInfo.instance);
-        streamInfo = await resolveYouTubeAudioStream(id, true);
-        if (streamInfo) {
-          const retryOk = await proxyAudioStream(req, res, streamInfo.url, streamInfo.mimeType);
-          if (retryOk) return;
-        }
-      }
-
-      if (!res.headersSent) {
-        res.status(503).json({
-          error: 'Background audio stream is temporarily unavailable on public YouTube Music relays.',
-          code: 'YT_AUDIO_UNAVAILABLE',
-          videoId: id,
-        });
-      }
-      return;
-    }
-
-    res.status(400).json({error: 'Unsupported audio source.'});
+  router.get('/stream/:source/:id', (req, res) => {
+    void handleAudioStream(req, res);
+  });
+  router.head('/stream/:source/:id', (req, res) => {
+    void handleAudioStream(req, res);
   });
 
   return router;

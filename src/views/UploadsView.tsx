@@ -90,7 +90,7 @@ export const UploadsView: React.FC<UploadsViewProps> = ({
         <input
           ref={inputRef}
           type="file"
-          accept="audio/*,.mp3,.m4a,.wav,.flac,.ogg"
+          accept="audio/*,.mp3,.m4a,.aac,.wav,.flac,.ogg,.caf,audio/mp4,audio/mpeg,audio/aac,audio/x-m4a"
           multiple
           onChange={(e) => void handleFiles(e.target.files)}
           className="hidden"

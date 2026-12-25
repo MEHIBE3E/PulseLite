@@ -1,5 +1,5 @@
 import {Headphones, Play, RefreshCw} from 'lucide-react';
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {Artwork} from '../components/Artwork';
 import {TrackRow} from '../components/TrackRow';
 import {useLibrary} from '../contexts/LibraryContext';
@@ -82,18 +82,22 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const [audiusTracks, setAudiusTracks] = useState<Track[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const loadGenRef = useRef(0);
 
   const loadTrending = async (selectedGenre: string) => {
+    const generation = ++loadGenRef.current;
     setLoading(true);
     setError('');
     try {
       const data = await fetchTrendingMusic('all', selectedGenre);
+      if (generation !== loadGenRef.current) return;
       setYtTracks(data.youtube || []);
       setAudiusTracks(data.audius || []);
     } catch {
+      if (generation !== loadGenRef.current) return;
       setError('Could not reach the music catalog right now.');
     } finally {
-      setLoading(false);
+      if (generation === loadGenRef.current) setLoading(false);
     }
   };
 

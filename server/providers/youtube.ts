@@ -7,7 +7,7 @@ import {
 } from '../config.ts';
 import {fetchJsonWithTimeout, isSafeHttpsUrl} from '../http.ts';
 import {type ApiTrack, type InstanceHealth, type StreamCacheEntry} from '../types.ts';
-import {extractAudioUrl} from './ytdlp.ts';
+import {extractAudioUrl, resolveYouTubeMetadataWithYtDlp, searchYouTubeWithYtDlp} from './ytdlp.ts';
 
 let cachedInvidiousInstances: string[] = [...DEFAULT_INVIDIOUS_INSTANCES];
 let lastInvidiousRefresh = 0;
@@ -181,6 +181,8 @@ async function searchYouTubeInvidious(query: string): Promise<ApiTrack[]> {
 }
 
 export async function searchYouTubeTracks(query: string): Promise<ApiTrack[]> {
+  const direct = await searchYouTubeWithYtDlp(query);
+  if (direct.length > 0) return direct;
   const piped = await searchYouTubePiped(query);
   if (piped.length > 0) return piped;
   return await searchYouTubeInvidious(query);
@@ -215,6 +217,10 @@ export async function resolveYouTubeAudioStream(videoId: string, skipCache = fal
       const audioStreams = Array.isArray(data?.audioStreams) ? data.audioStreams : [];
       const viable = audioStreams
         .filter((s: any) => s && typeof s.url === 'string' && isSafeHttpsUrl(s.url) && !s.videoOnly)
+        .filter((s: any) => {
+          const mime = String(s.mimeType || '').toLowerCase();
+          return mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac') || mime.includes('mpeg');
+        })
         .sort((a: any, b: any) => {
           // Prefer m4a/mp4 around 96-160kbps for universal iOS/Safari/Chrome lock-screen playback
           const aM4a = String(a.mimeType || '').includes('mp4') ? 1 : 0;
@@ -249,6 +255,10 @@ export async function resolveYouTubeAudioStream(videoId: string, skipCache = fal
         .filter(
           (f: any) => f && typeof f.url === 'string' && String(f.type || '').startsWith('audio/') && isSafeHttpsUrl(f.url)
         )
+        .filter((f: any) => {
+          const mime = String(f.type || '').toLowerCase();
+          return mime.includes('mp4') || mime.includes('m4a') || mime.includes('aac') || mime.includes('mpeg');
+        })
         .sort((a: any, b: any) => {
           const aM4a = String(a.type || '').includes('mp4') ? 1 : 0;
           const bM4a = String(b.type || '').includes('mp4') ? 1 : 0;
@@ -276,6 +286,9 @@ export async function resolveYouTubeAudioStream(videoId: string, skipCache = fal
 }
 
 export async function resolveYouTubeTrackMetadata(videoId: string): Promise<ApiTrack | null> {
+  const extracted = await resolveYouTubeMetadataWithYtDlp(videoId);
+  if (extracted) return extracted;
+
   // Try oEmbed first (fast, official, public, no API key required)
   try {
     const oembed = await fetchJsonWithTimeout(

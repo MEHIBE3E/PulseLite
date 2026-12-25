@@ -30,19 +30,40 @@ function openDb(): Promise<IDBDatabase> {
   });
 }
 
+function inferAudioMime(file: File): string {
+  if (file.type && file.type.startsWith('audio/')) return file.type;
+  const name = file.name.toLowerCase();
+  if (name.endsWith('.mp3')) return 'audio/mpeg';
+  if (name.endsWith('.m4a') || name.endsWith('.mp4') || name.endsWith('.aac')) return 'audio/mp4';
+  if (name.endsWith('.wav')) return 'audio/wav';
+  if (name.endsWith('.flac')) return 'audio/flac';
+  if (name.endsWith('.ogg') || name.endsWith('.oga')) return 'audio/ogg';
+  if (name.endsWith('.opus')) return 'audio/ogg';
+  if (name.endsWith('.webm')) return 'audio/webm';
+  if (name.endsWith('.caf')) return 'audio/x-caf';
+  return file.type || 'audio/mpeg';
+}
+
 function readAudioDuration(file: File): Promise<number> {
   return new Promise((resolve) => {
     const url = URL.createObjectURL(file);
     const audio = new Audio();
     audio.preload = 'metadata';
+    audio.setAttribute('playsinline', 'true');
+    let settled = false;
     const done = (secs: number) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      audio.removeAttribute('src');
+      audio.load();
       URL.revokeObjectURL(url);
       resolve(Number.isFinite(secs) && secs > 0 ? secs : 0);
     };
+    const timer = window.setTimeout(() => done(0), 8000);
     audio.onloadedmetadata = () => done(audio.duration);
     audio.onerror = () => done(0);
     audio.src = url;
-    setTimeout(() => done(0), 3000);
   });
 }
 
@@ -71,9 +92,9 @@ export async function saveLocalAudioFile(file: File): Promise<Track> {
     artist,
     duration,
     sizeBytes: file.size,
-    mimeType: file.type || 'audio/mpeg',
+    mimeType: inferAudioMime(file),
     createdAtMs: Date.now(),
-    blob: file,
+    blob: file.type ? file : new Blob([file], {type: inferAudioMime(file)}),
   };
 
   const db = await openDb();
@@ -131,7 +152,11 @@ export async function getLocalAudioBlobUrl(id: string): Promise<string | null> {
     });
     db.close();
     if (!record?.blob) return null;
-    return URL.createObjectURL(record.blob);
+    const typed =
+      record.blob.type && record.blob.type !== 'application/octet-stream'
+        ? record.blob
+        : new Blob([record.blob], {type: record.mimeType || 'audio/mpeg'});
+    return URL.createObjectURL(typed);
   } catch {
     return null;
   }
