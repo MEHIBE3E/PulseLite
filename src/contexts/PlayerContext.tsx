@@ -164,6 +164,8 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
   const mutedRef = useRef(false);
   const playbackRateRef = useRef(prefs.playbackRate);
   const syncingEngineRef = useRef(false);
+  const playNextRef = useRef<() => void>(() => undefined);
+  const syncPlaybackEngineRef = useRef<() => Promise<void>>(async () => undefined);
 
   currentTrackRef.current = currentTrack;
   queueRef.current = queue;
@@ -286,8 +288,9 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
     const stage = videoStageRef.current;
     const showOnStage = Boolean(stage && playbackModeRef.current === 'video' && nowPlayingOpenRef.current);
     if (showOnStage && stage) {
-      video.className = 'h-full w-full bg-black object-contain';
-      video.style.cssText = 'width:100%;height:100%;';
+      video.className = '';
+      video.style.cssText =
+        'position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000;';
       if (video.parentElement !== stage) stage.appendChild(video);
       return;
     }
@@ -514,7 +517,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
     try {
       if (canUseVideoEngine()) {
         if (!videoEngineActiveRef.current) {
-          const startAt = audioRef.current?.currentTime || currentTime || 0;
+          const startAt = audioRef.current?.currentTime || 0;
           const ok = await startVideoEngine(track, startAt, isPlayingRef.current);
           if (!ok && !videoNeedsGesture) {
             await fallbackToAudio('audio');
@@ -536,7 +539,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
     } finally {
       syncingEngineRef.current = false;
     }
-  }, [canUseVideoEngine, currentTime, fallbackToAudio, mountVideoElement, startVideoEngine, videoNeedsGesture]);
+  }, [canUseVideoEngine, fallbackToAudio, mountVideoElement, startVideoEngine, videoNeedsGesture]);
 
   const playTrack = useCallback(
     (track: Track, newQueue?: Track[], startMode?: PlaybackMode) => {
@@ -663,6 +666,9 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       void loadAndPlayAudio(prevTrack, false);
     }
   }, [canUseVideoEngine, getActiveMedia, loadAndPlayAudio, recordPlayHistory, startVideoEngine, unloadVideo]);
+
+  playNextRef.current = playNext;
+  syncPlaybackEngineRef.current = syncPlaybackEngine;
 
   const togglePlayPause = useCallback(() => {
     const track = currentTrackRef.current;
@@ -792,7 +798,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
           void media.play().catch(() => undefined);
           return;
         }
-        playNext();
+        playNextRef.current();
       };
       const onError = () => {
         const track = currentTrackRef.current;
@@ -848,7 +854,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
     };
     const onPipLeave = () => {
       pipActiveRef.current = false;
-      void syncPlaybackEngine();
+      void syncPlaybackEngineRef.current();
     };
     video.addEventListener('enterpictureinpicture', onPipEnter);
     video.addEventListener('leavepictureinpicture', onPipLeave);
@@ -857,7 +863,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       if (document.visibilityState === 'visible' && audioCtxRef.current?.state === 'suspended') {
         void audioCtxRef.current.resume().catch(() => undefined);
       }
-      void syncPlaybackEngine();
+      void syncPlaybackEngineRef.current();
     };
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('pagehide', onVisibility);
@@ -879,11 +885,12 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       video.remove();
       if (activeBlobUrlRef.current) URL.revokeObjectURL(activeBlobUrlRef.current);
     };
-  }, [mountVideoElement, playNext, syncPlaybackEngine, unlockIosAudio, updateMediaSessionPosition]);
+    // Media elements must survive timeupdate re-renders; bind them once.
+  }, []);
 
   useEffect(() => {
-    void syncPlaybackEngine();
-  }, [nowPlayingOpen, playbackMode, prefs.oledSaverMode, currentTrack, syncPlaybackEngine]);
+    void syncPlaybackEngineRef.current();
+  }, [nowPlayingOpen, playbackMode, prefs.oledSaverMode, currentTrack]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -1139,7 +1146,7 @@ export const PlayerProvider: React.FC<{children: React.ReactNode}> = ({children}
       const track = currentTrackRef.current;
       if (track && videoEngineActiveRef.current) {
         const startAt = readCurrentTime();
-        void startVideoEngine(track, startAt, isPlayingRef.current, true);
+        void startVideoEngine(track, startAt, isPlayingRef.current, false);
       }
     },
     [readCurrentTime, startVideoEngine]

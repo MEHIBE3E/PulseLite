@@ -278,13 +278,24 @@ function videoCacheKey(videoId: string, quality: VideoQuality): string {
 
 function videoFormatSelector(quality: VideoQuality): string {
   // Prefer H.264 + AAC MP4 so iPhone Safari / Home Screen PWAs can play natively.
-  // 360p often has progressive itag 18; 480p/720p usually need an ffmpeg merge.
+  // 360p often has progressive itag 18. 480p/720p are usually DASH and need an ffmpeg merge.
+  // Do not use a loose `height<=N` muxed match for 480/720: that would pick 360p itag 18.
+  if (quality === 360) {
+    return [
+      '18',
+      'best[height<=360][ext=mp4][vcodec^=avc1][acodec^=mp4a]',
+      'bv*[height<=360][vcodec^=avc1][ext=mp4]+ba[ext=m4a]',
+      'best[height<=360][ext=mp4]',
+    ].join('/');
+  }
+  const lowerBound = quality === 720 ? 481 : 361;
   return [
-    `best[height<=${quality}][ext=mp4][vcodec^=avc1][acodec^=mp4a]`,
-    `best[height<=${quality}][ext=mp4][vcodec!=none][acodec!=none]`,
-    `bv*[height<=${quality}][vcodec^=avc1][ext=mp4]+ba[ext=m4a]/bv*[height<=${quality}][vcodec^=avc1]+ba[acodec^=mp4a]`,
-    `b[height<=${quality}][ext=mp4]`,
-    quality === 360 ? '18' : `best[height<=${quality}]`,
+    `best[height<=${quality}][height>=${lowerBound}][ext=mp4][vcodec^=avc1][acodec^=mp4a]`,
+    `bv*[height<=${quality}][height>=${lowerBound}][vcodec^=avc1][ext=mp4]+ba[ext=m4a]`,
+    `bv*[height<=${quality}][height>=${lowerBound}][vcodec^=avc1]+ba[acodec^=mp4a]`,
+    `bv*[height<=${quality}][vcodec^=avc1][ext=mp4]+ba[ext=m4a]`,
+    `best[height<=${quality}][ext=mp4]`,
+    '18',
   ].join('/');
 }
 
