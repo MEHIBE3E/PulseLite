@@ -2,6 +2,7 @@ export type MusicSource = 'youtube' | 'audius' | 'local';
 export type CatalogSource = 'youtube' | 'audius';
 export type RepeatMode = 'off' | 'all' | 'one';
 export type PlaybackMode = 'audio' | 'video';
+export type VideoQuality = 360 | 480 | 720;
 export type EqPresetId = 'flat' | 'bass' | 'vocal' | 'electronic' | 'latenight' | 'custom';
 export type AppView = 'home' | 'search' | 'library' | 'uploads';
 export type PlayerTab = 'upNext' | 'equalizer' | 'details';

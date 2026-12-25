@@ -18,6 +18,11 @@ FROM node:22-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 
+# ffmpeg remuxes/merges iOS-safe H.264+AAC MP4 music videos. yt-dlp resolves YouTube streams.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
+
 # Pinned yt-dlp resolves YouTube audio. Bump the version and checksum when YouTube playback breaks.
 ADD --chmod=755 --checksum=sha256:57fb976d662123be366065e364f0f4a8924007c2988c7b1ca3b309201333cc7a \
   https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp_linux /usr/local/bin/yt-dlp

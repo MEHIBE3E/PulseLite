@@ -1,4 +1,4 @@
-import {Heart, ListPlus, Pause, Play, Trash2} from 'lucide-react';
+import {Heart, ListPlus, Pause, Play, Trash2, Video} from 'lucide-react';
 import React from 'react';
 import {useLibrary} from '../contexts/LibraryContext';
 import {usePlayer} from '../contexts/PlayerContext';
@@ -27,7 +27,7 @@ export const TrackRow: React.FC<TrackRowProps> = ({
   onRemove,
   removeLabel = 'Remove',
 }) => {
-  const {currentTrack, isPlaying, playTrack, togglePlayPause} = usePlayer();
+  const {currentTrack, isPlaying, playTrack, togglePlayPause, setPlaybackMode, setNowPlayingOpen} = usePlayer();
   const {isLiked, toggleLike} = useLibrary();
 
   const isCurrent = currentTrack && getTrackKey(currentTrack) === getTrackKey(track);
@@ -104,6 +104,25 @@ export const TrackRow: React.FC<TrackRowProps> = ({
         <span className="mr-1 font-mono text-xs tabular-nums text-[#888888] hidden sm:inline">
           {track.duration > 0 ? formatDuration(track.duration) : '--:--'}
         </span>
+
+        {track.source === 'youtube' && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (isCurrent) {
+                setPlaybackMode('video');
+                setNowPlayingOpen(true);
+              } else {
+                playTrack(track, queue, 'video');
+              }
+            }}
+            aria-label={`Play video for ${track.title}`}
+            className="flex h-10 w-10 items-center justify-center rounded-md text-[#888888] transition hover:bg-white/10 hover:text-white"
+          >
+            <Video className="h-4 w-4" />
+          </button>
+        )}
 
         <button
           type="button"

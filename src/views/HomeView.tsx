@@ -116,7 +116,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
             Listen Without Interruptions
           </h1>
           <p className="mt-1.5 max-w-xl text-sm text-[#AAAAAA]">
-            Ad-free background audio from YouTube Music, Open Catalog, and your local MP3s with lock-screen controls.
+            Ad-free audio and music videos from YouTube Music, with Audio-Only data saving and lock-screen controls.
           </p>
         </div>
 

@@ -16,6 +16,8 @@ export const OledSaverOverlay: React.FC = () => {
     togglePlayPause,
     playNext,
     playPrevious,
+    setPlaybackMode,
+    playbackMode,
   } = usePlayer();
   const [clock, setClock] = useState(() => new Date());
 
@@ -24,6 +26,12 @@ export const OledSaverOverlay: React.FC = () => {
     const id = window.setInterval(() => setClock(new Date()), 1000);
     return () => window.clearInterval(id);
   }, [oledMode]);
+
+  useEffect(() => {
+    if (oledMode && playbackMode === 'video') {
+      setPlaybackMode('audio');
+    }
+  }, [oledMode, playbackMode, setPlaybackMode]);
 
   if (!oledMode) return null;
 

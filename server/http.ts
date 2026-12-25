@@ -291,14 +291,24 @@ export function parseByteRange(rangeHeader: string | undefined, size: number): B
   return {start, end: Math.min(end, size - 1)};
 }
 
-export function serveLocalAudioFile(req: Request, res: Response, filePath: string, mimeType: string): boolean {
+export function serveLocalMediaFile(
+  req: Request,
+  res: Response,
+  filePath: string,
+  mimeType: string,
+  options?: {kind?: 'audio' | 'video'}
+): boolean {
   if (!fs.existsSync(filePath)) return false;
   const stat = fs.statSync(filePath);
   if (!stat.isFile() || stat.size <= 0) return false;
 
   applyAudioCorsHeaders(res);
   res.setHeader('Accept-Ranges', 'bytes');
-  res.setHeader('Content-Type', normalizeAudioMime(mimeType, 'audio/mp4'));
+  const kind = options?.kind || (mimeType.startsWith('video/') ? 'video' : 'audio');
+  res.setHeader(
+    'Content-Type',
+    kind === 'video' ? 'video/mp4' : normalizeAudioMime(mimeType, 'audio/mp4')
+  );
   res.setHeader('Cache-Control', 'private, max-age=120');
 
   const range = parseByteRange(typeof req.headers.range === 'string' ? req.headers.range : undefined, stat.size);
@@ -334,4 +344,8 @@ export function serveLocalAudioFile(req: Request, res: Response, filePath: strin
   res.on('close', () => stream.destroy());
   stream.pipe(res);
   return true;
+}
+
+export function serveLocalAudioFile(req: Request, res: Response, filePath: string, mimeType: string): boolean {
+  return serveLocalMediaFile(req, res, filePath, mimeType, {kind: 'audio'});
 }
